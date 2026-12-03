@@ -39,8 +39,8 @@
 环境要求：macOS 13+、Node.js 18+。
 
 ```bash
-git clone https://github.com/dkleo11/Wallnut.git
-cd Wallnut
+git clone https://github.com/dkleo11/Wallnut-mac.git
+cd Wallnut-mac
 npm install
 npm install --no-save electron
 ```
