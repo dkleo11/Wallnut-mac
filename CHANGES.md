@@ -3,7 +3,30 @@
 副本：`D:\桌面\Wallnut-0.6.0`（原件 `D:\桌面\Wallnut-0.5.1` 未改动）
 验证：`node --check` 全部通过；三轮离屏冒烟（`WALLNUT_SMOKE=1`）10 页 `errs:[]` 全空；CDP 实测 200 次 tick → 1 次重渲染。
 
-## 渲染进程
+## 0.6.0-mac — macOS 移植（2026-12-03）
+
+自 Windows 版 0.6.0 移植到 macOS（Electron + JavaScript 不变，渲染层无构建步骤不变）。验证：`node --check` 全部通过；离屏冒烟 5 页 `errs:[]` 全空、`.mac` 平台类生效、`Alt+Command+Q` 注册成功；`readProxyState()` 实机解析全部网络服务正常。
+
+### 平台层替换（Windows → macOS）
+
+| # | 模块 | Windows 实现 | macOS 实现 |
+|---|------|------|------|
+| 1 | `electron/net/system-proxy.js` | 注册表 + WinINet 广播 | `networksetup` 逐网络服务写 Web/Secure Proxy + 私网绕过列表；导出签名不变（调用方零改动） |
+| 2 | `electron/autostart.js` | HKCU Run + 启动文件夹 VBS 兜底 | `app.setLoginItemSettings` 用户级登录项 |
+| 3 | `electron/rewrite/ca.js` | `where.exe` 探测 openssl + certutil 安装/卸载 | Homebrew/系统 openssl 候选 + `security` 钥匙串（`add-trusted-cert`/`remove-trusted-cert`/`delete-certificate`，macOS 15+ 信任受限时打开钥匙串访问引导手动信任） |
+| 4 | `electron/notify.js` | Windows toast / 托盘气泡双路径 | 系统通知中心单路径 |
+| 5 | `electron/main.js` | AUMID / 开始菜单快捷方式 / 便携模式自探测 | 标准应用菜单（role 项）+ `hiddenInset` 红绿灯 + `under-window` 磨砂 + `Alt+Command+Q` |
+| 6 | `electron/ipc.js` | `ms-settings:taskbar` 等 | 系统设置登录项深链、TUN sudo 指引、`dns:flush` 追加 `dscacheutil`/`mDNSResponder` |
+| 7 | `locales.json` | — | 移除 102 条 Windows 词条、新增 84 条 macOS 词条（6 语言） |
+| 8 | 渲染层文案 | 托盘/任务栏/注册表/管理员 | 菜单栏/程序坞/钥匙串/sudo（settings、cert、rewrite、store 共 11 处） |
+
+### 界面（HIG）
+
+- `renderer/styles.css` 追加 209 行 macOS 层：红绿灯避让（`.mac .rail` 顶部 52px）、顶栏/侧栏头拖拽区（`-webkit-app-region`）、SF 系统字体栈 13px、macOS 控件规格（28px 按钮/40×24 开关/分段控件圆角）、`:focus-visible` 焦点环、覆盖式滚动条、系统蓝选中色、vibrancy 叠层调薄
+- `renderer/app.js`：根节点挂 `.mac` 平台类
+- 菜单栏图标：彩色 tray 图亮度转 alpha 模板化（`setTemplateImage`），1x/2x 双表示
+
+## 渲染进程（0.6.0 优化，Windows 版时期）
 
 | # | 文件 | 位置 | 修改 | 理由 |
 |---|------|------|------|------|

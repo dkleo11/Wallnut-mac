@@ -8,7 +8,7 @@ const { execFile } = require('child_process');
 
 function run(file, args, { timeout = 30000 } = {}) {
   return new Promise((resolve, reject) => {
-    execFile(file, args, { windowsHide: true, timeout, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
+    execFile(file, args, { timeout, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
       if (error) {
         const detail = String(stderr || stdout || error.message).trim();
         const err = new Error(`${path.basename(file)} failed${error.code != null ? ` (${error.code})` : ''}: ${detail}`);
@@ -23,12 +23,14 @@ function run(file, args, { timeout = 30000 } = {}) {
   });
 }
 
+const CA_NAME = 'Wallnut Root CA';
+const LOGIN_KEYCHAIN = path.join(process.env.HOME || '', 'Library', 'Keychains', 'login.keychain-db');
+
 class CertificateAuthority {
-  constructor({ dir, opensslPath, certutilPath } = {}) {
+  constructor({ dir, opensslPath } = {}) {
     this.dir = dir || require('../paths').subDir('rewrite-ca');
     this.opensslPath = opensslPath || process.env.OPENSSL_PATH || null;
     this.resolvedOpensslPath = this.opensslPath;
-    this.certutilPath = certutilPath || process.env.CERTUTIL_PATH || 'certutil';
     this.rootKeyPath = path.join(this.dir, 'root.key');
     this.rootCertPath = path.join(this.dir, 'root.crt');
     this.rootPromise = null;
@@ -38,17 +40,15 @@ class CertificateAuthority {
 
   async _openssl(args) {
     if (this.resolvedOpensslPath) return run(this.resolvedOpensslPath, args);
+    // macOS 候选顺序：Homebrew ARM → Homebrew Intel → 系统自带 /usr/bin/openssl。
+    // 注意 /usr/bin/openssl 在部分系统上是 LibreSSL（不支持 req -addext），逐个探测通过才用。
     const candidates = [
-      'openssl',
-      'C:\\Program Files\\Git\\usr\\bin\\openssl.exe',
-      'C:\\Program Files\\Git\\mingw64\\bin\\openssl.exe'
+      '/opt/homebrew/bin/openssl',
+      '/usr/local/bin/openssl',
+      '/usr/local/opt/openssl/bin/openssl',
+      '/usr/bin/openssl',
+      'openssl'
     ];
-    if (process.platform === 'win32') {
-      try {
-        const { stdout } = await run('where.exe', ['openssl']);
-        candidates.push(...stdout.split(/\r?\n/).map((line) => line.trim()).filter(Boolean));
-      } catch (_) {}
-    }
     const errors = [];
     for (const candidate of [...new Set(candidates)]) {
       if (candidate !== 'openssl' && !fs.existsSync(candidate)) continue;
@@ -60,7 +60,7 @@ class CertificateAuthority {
         errors.push(err.message);
       }
     }
-    throw new Error('No executable OpenSSL found: ' + errors.join('; '));
+    throw new Error('找不到可用的 openssl（建议 brew install openssl）：' + errors.join('; '));
   }
 
   async _validCert(file, hostname) {
@@ -213,17 +213,34 @@ class CertificateAuthority {
     return cert.fingerprint.replace(/:/g, '').toLowerCase();
   }
 
-  async isInstalled() {
+  /** 证书是否已导入钥匙串（默认搜索登录钥匙串） */
+  async inKeychain() {
     const fingerprint = this._fingerprint();
     if (!fingerprint) return false;
-    if (process.platform !== 'win32') return false;
     try {
-      const { stdout, stderr } = await run(this.certutilPath, ['-user', '-store', 'Root', 'Wallnut Root CA']);
-      const output = `${stdout}\n${stderr}`.replace(/[\s:-]/g, '').toLowerCase();
-      return output.includes(fingerprint);
+      const { stdout } = await run('security', ['find-certificate', '-a', '-Z', '-c', CA_NAME], { timeout: 15000 });
+      const hashes = [...String(stdout).matchAll(/SHA-256 hash:\s*([0-9A-Fa-f:]+)/g)].map((m) => m[1].replace(/:/g, '').toLowerCase());
+      return hashes.includes(fingerprint);
     } catch (_) {
       return false;
     }
+  }
+
+  /** 证书是否被系统信任（用户域或管理员域的信任设置） */
+  async isTrusted() {
+    for (const extra of [[], ['-d']]) {
+      try {
+        const { stdout } = await run('security', ['dump-trust-settings', ...extra], { timeout: 15000 });
+        if (String(stdout).includes(CA_NAME)) return true;
+      } catch (_) { /* 没有信任设置时 exit != 0，属正常 */ }
+    }
+    return false;
+  }
+
+  async isInstalled() {
+    if (!this._fingerprint()) return false;
+    if (!(await this.inKeychain())) return false;
+    return this.isTrusted();
   }
 
   async status() {
@@ -231,37 +248,34 @@ class CertificateAuthority {
   }
 
   async install() {
-    if (process.platform !== 'win32') throw new Error('CA installation is only supported on Windows');
     await this.ensureRoot();
-    await run(this.certutilPath, ['-user', '-addstore', 'Root', this.rootCertPath]);
-    if (!await this.isInstalled()) {
-      throw new Error('certutil returned successfully, but the Wallnut Root CA fingerprint was not found in the user Root store');
+    // macOS 15 (Sequoia) 起系统限制了命令行静默添加信任：先试 CLI，失败则打开证书
+    // 引导用户在钥匙串访问里手动设为「始终信任」。
+    try {
+      await run('security', ['add-trusted-cert', '-r', 'trustRoot', '-k', LOGIN_KEYCHAIN, this.rootCertPath]);
+    } catch (_) { /* 落到下面的核验与兜底 */ }
+    if (await this.isInstalled()) {
+      return { ok: true, installed: true, fingerprint: this._fingerprint() };
     }
-    return { ok: true, installed: true, fingerprint: this._fingerprint() };
+    // CLI 被拦：至少先把证书放进登录钥匙串，再打开它引导手动信任
+    try { await run('security', ['add-certificates', LOGIN_KEYCHAIN, this.rootCertPath], { timeout: 15000 }); } catch (_) {}
+    try { await run('open', [this.rootCertPath], { timeout: 10000 }); } catch (_) {}
+    throw new Error('系统限制了命令行添加信任（macOS 15+）。已打开钥匙串访问：请在其中找到 Wallnut Root CA，双击后在「信任」一栏设为「始终信任」。');
   }
 
   async uninstall() {
-    if (process.platform !== 'win32') throw new Error('CA uninstallation is only supported on Windows');
     const fingerprint = this._fingerprint();
-    if (fingerprint) {
-      await run(this.certutilPath, ['-user', '-delstore', 'Root', fingerprint]);
-      if (await this.isInstalled()) throw new Error('Wallnut Root CA is still present after certutil -delstore');
-      return { ok: true, installed: false, removed: true, fingerprint };
+    const hadCert = !!fingerprint || (await this.inKeychain());
+    // 1) 移除信任设置（用户域优先，管理员域兜底）
+    for (const extra of [[], ['-d']]) {
+      try { await run('security', ['remove-trusted-cert', ...extra, this.rootCertPath], { timeout: 15000 }); } catch (_) {}
     }
-
-    let queryFound = false;
-    try {
-      await run(this.certutilPath, ['-user', '-store', 'Root', 'Wallnut Root CA']);
-      queryFound = true;
-    } catch (_) {}
-    if (queryFound) await run(this.certutilPath, ['-user', '-delstore', 'Root', 'Wallnut Root CA']);
-    try {
-      await run(this.certutilPath, ['-user', '-store', 'Root', 'Wallnut Root CA']);
-      throw new Error('A certificate named Wallnut Root CA is still present after uninstall');
-    } catch (err) {
-      if (/still present/.test(err.message)) throw err;
+    // 2) 从登录钥匙串删除证书本体
+    try { await run('security', ['delete-certificate', '-c', CA_NAME, LOGIN_KEYCHAIN], { timeout: 15000 }); } catch (_) {}
+    if (await this.isInstalled()) {
+      throw new Error('Wallnut Root CA 仍存在于钥匙串或信任设置中，可打开「钥匙串访问」手动删除。');
     }
-    return { ok: true, installed: false, removed: queryFound, fingerprint: null };
+    return { ok: true, installed: false, removed: hadCert, fingerprint: fingerprint || null };
   }
 }
 

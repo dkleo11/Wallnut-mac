@@ -67,7 +67,7 @@ export function invoke(channel, payload) {
   return window.wallnut.invoke(channel, payload);
 }
 
-/** 从注册表刷新系统代理实况：settings.systemProxy 可能与真实状态不同步（异常退出/外部修改），UI 以实况为准 */
+/** 从系统设置刷新系统代理实况：settings.systemProxy 可能与真实状态不同步（异常退出/外部修改），UI 以实况为准 */
 export async function refreshSys() {
   try {
     const r = await invoke('net:status');
@@ -194,7 +194,7 @@ export function wireEvents() {
   window.wallnut.on('state', (payload) => {
     syncProtectedStrings(payload);
     syncUiLanguage(payload.state);
-    // settings.systemProxy 可能被「重写开关联动」「托盘」「设置页」改动：同步刷新系统代理卡片的状态
+    // settings.systemProxy 可能被「重写开关联动」「菜单栏」「设置页」改动：同步刷新系统代理卡片的状态
     set({
       state: payload.state,
       nodes: payload.nodes || [],

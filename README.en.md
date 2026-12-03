@@ -2,11 +2,11 @@
 
 [简体中文](README.md) · **English**
 
-![version](https://img.shields.io/badge/version-0.6.0-0A84FF) ![platform](https://img.shields.io/badge/platform-Windows%2010%2F11-34C759) ![core](https://img.shields.io/badge/core-mihomo-5E5CE6)
+![version](https://img.shields.io/badge/version-0.6.0--mac-0A84FF) ![platform](https://img.shields.io/badge/platform-macOS%2013%2B-34C759) ![core](https://img.shields.io/badge/core-mihomo-5E5CE6)
 
 ---
 
-**Wallnut** is a desktop proxy client for Windows: an Electron shell with a bundled [mihomo](https://github.com/MetaCubeX/mihomo) core. Portable, no installation required.
+**Wallnut** (for macOS) is a desktop proxy client for the Mac: an Electron shell with a bundled [mihomo](https://github.com/MetaCubeX/mihomo) core, native to macOS — traffic-light window controls, menu bar presence, login items, keychain certificates and an Apple HIG interface.
 
 **Name**: "Wallnut" reads as *wall-nut*, a pun on **wall-not** — and a nod to the **wall-nut** in *Plants vs. Zombies*.
 
@@ -18,25 +18,25 @@
 - **Routing**: local rule list with ordering and validation, remote rule sets with automatic updates
 - **Rewrite**: local rewrite rules, remote rewrite rule sets, 302 redirects, request/response headers, response body replacement, whitelist-based MITM
 - **Core supervision**: single-instance management, health checks, crash restart, config validation, ring-buffered logs
-- **Network takeover**: system proxy, TUN mode, DNS and fake-ip, DNS cache flush
+- **Network takeover**: system proxy (written per network service via `networksetup`), TUN mode, DNS and fake-ip, DNS cache flush (including the system `mDNSResponder` cache)
 - **Live dashboards**: traffic charts, active connections, rule hits, core memory and version
-- **Desktop**: tray menu, launch at login, light / dark / system theme, close-to-tray
+- **Desktop**: menu bar resident (template icon adapts to light/dark bar), launch at login, light / dark / system theme, close to menu bar
 - **Languages**: English, 简体中文, 繁體中文, 日本語, 한국어, Français, Español
 
-## Download
+## macOS platform notes
 
-Grab `Wallnut-v0.6.0-portable-win-x64.zip` from **Releases**:
-
-1. Download `Wallnut-v0.6.0-portable-win-x64.zip`
-2. Unzip anywhere (no install needed)
-3. Run `Wallnut.exe`
-4. Add your own subscription in the app
-
-On first launch the app creates `data/` and `temp/` next to the executable; config, state, logs and certificates stay on this machine.
+| Capability | Implementation |
+| --- | --- |
+| System proxy | `networksetup -setwebproxy/-setsecurewebproxy` for every enabled network service, private ranges bypassed |
+| Launch at login | User-level login item (`app.setLoginItemSettings`), no administrator needed |
+| TUN mode | Requires root: start with `sudo npx electron .` from Terminal (or use system proxy mode) |
+| MITM root CA | Generated locally (openssl), imported into the login keychain; on macOS 15+ where CLI trust is blocked, Keychain Access opens to guide a manual "Always Trust" |
+| Window | Hidden inset title bar (traffic lights), under-window vibrancy, toolbar/sidebar drag regions |
+| Notifications | Notification Center; attribution is correct once packaged (shows "Electron" in dev, expected) |
 
 ## Run from source
 
-Requirements: Windows 10/11, Node.js 18+.
+Requirements: macOS 13+, Node.js 18+.
 
 ```bash
 git clone https://github.com/dkleo11/Wallnut.git
@@ -49,7 +49,7 @@ The repository does **not** ship binaries. Supply the following files under `res
 
 | Path | Purpose | Source |
 | --- | --- | --- |
-| `resources/core/mihomo.exe` | mihomo core | [MetaCubeX/mihomo Releases](https://github.com/MetaCubeX/mihomo/releases) `windows-amd64` |
+| `resources/core/mihomo` | mihomo core | [MetaCubeX/mihomo Releases](https://github.com/MetaCubeX/mihomo/releases) `darwin-arm64` (`darwin-amd64` on Intel), then `chmod +x` |
 | `resources/geo/geoip.metadb`, `geosite.dat`, `country.mmdb` | Routing data | [MetaCubeX/meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat) |
 
 Environment overrides:
@@ -57,8 +57,9 @@ Environment overrides:
 | Variable | Effect |
 | --- | --- |
 | `WALLNUT_CORE` | Path to the mihomo executable |
-| `WALLNUT_DATA` | Data directory |
-| `WALLNUT_PORTABLE=1` | Force portable mode |
+| `WALLNUT_DATA` | Data directory (default `~/Library/Application Support/Wallnut`) |
+| `WALLNUT_PORTABLE=1` | Portable mode: data stays next to the app |
+| `WALLNUT_SMOKE=1` | Offscreen smoke verification: no core, no system proxy, screenshots and exits |
 
 Run:
 
@@ -84,6 +85,21 @@ package.json
 ```
 
 ## Changelog
+
+### 0.6.0-mac — 2026-12-03
+
+**Ported to macOS** (from Windows 0.6.0)
+
+- System proxy: registry/WinINet → `networksetup` (per-service writes + private-range bypass)
+- Autostart: HKCU Run → user-level login item
+- Certificates: certutil → `security` keychain (with a guided fallback for macOS 15+ trust restrictions)
+- Menu bar: template icon (luminance-to-alpha, adapts to light/dark), click opens the menu
+- Window: traffic-light inset title bar, under-window vibrancy, standard application menu, `Cmd+Opt+Q` reveal
+- UI: SF system font stack, macOS control metrics, focus rings, overlay scrollbars, system-blue selection
+- DNS flush also refreshes the system resolver cache (`dscacheutil` / `mDNSResponder`)
+- Locale bundle updated (102 Windows entries removed, 84 macOS entries added)
+
+Historical Windows releases:
 
 ### 0.6.0 — 2026-11-27
 

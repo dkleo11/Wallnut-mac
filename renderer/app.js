@@ -17,6 +17,9 @@ import Activity from './pages/activity.js';
 import Logs from './pages/logs.js';
 import Settings from './pages/settings.js';
 
+/* 平台标记：macOS 下根节点挂 .mac，驱动红绿灯避让、拖拽区、字号与控件微调 */
+const IS_MAC = !!(window.wallnut && window.wallnut.platform === 'darwin');
+
 /* 导航按「概览 / 代理 / 监控 / 系统」分组（HIG：侧栏最多两级层次） */
 const NAV_GROUPS = [
   { label: '概览', items: [{ id: 'home', label: '首页', icon: 'home', page: Home }] },
@@ -413,7 +416,7 @@ export default function App() {
   const PageComp = current.page;
 
   if (S.loading) {
-    return html`<div class=${'window' + (S.theme === 'dark' ? ' dark' : '')}>
+    return html`<div class=${'window' + (IS_MAC ? ' mac' : '') + (S.theme === 'dark' ? ' dark' : '')}>
       <div style="flex:1;display:grid;place-items:center">
         <div style="display:flex;flex-direction:column;align-items:center;gap:12px">
           <div class="logo" style="width:44px;height:44px;border-radius:12px"><img src="../resources/icon.png" alt="" /></div>
@@ -424,7 +427,7 @@ export default function App() {
     </div>`;
   }
 
-  return html`<div class=${'window' + (S.theme === 'dark' ? ' dark' : '')} data-on=${S.core.running ? '1' : '0'}>
+  return html`<div class=${'window' + (IS_MAC ? ' mac' : '') + (S.theme === 'dark' ? ' dark' : '')} data-on=${S.core.running ? '1' : '0'}>
     <${Rail} />
     <div class="main">
       <header class="topbar">

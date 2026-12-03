@@ -1354,3 +1354,219 @@ button:focus-visible, .nav-item:focus-visible, .input:focus-visible,
 .gh-sub { font-size: 11px; color: var(--sub); margin-left: 10px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .np-current .np-sub { color: var(--sub); font-weight: 400; }
 @media (max-width: 980px) { .traffic-grid { grid-template-columns: 1fr; } }
+
+/* =====================================================================
+   macOS 平台层 + Apple HIG 精修（平台标记 .mac，Windows 下零影响）
+   依据：HIG Layout / Materials / Sidebars / Toolbars / Controls / Focus / Dark Mode。
+   全部规则以 .window.mac 前缀追加在文件末尾，靠「源顺序 + 特异性」覆盖上方
+   基础规则；不改动、不删除任何既有选择器与类名（JS 依赖它们）。
+   ===================================================================== */
+
+/* ---------- A1 · 红绿灯避让 ---------- */
+/* main.js：titleBarStyle hiddenInset + trafficLightPosition {x:16, y:22}，
+   红绿灯覆盖区约 x:16-62 / y:22-38，全部落在 224px 宽的左 rail 上（顶栏在
+   .main 里、起点在 rail 右侧，不被覆盖）。rail 顶部抬高到 52px：logo 与
+   分组导航整体下移，与红绿灯保持 14px 净空；collapsed（74px 图标栏）与
+   ≤960px 窄窗口同样生效（本规则特异性高于 .rail.collapsed 与媒体查询）。 */
+.window.mac .rail { padding-top: 52px; }
+
+/* 加载态（S.loading）：.window.mac 内没有 rail/topbar，只有一个
+   flex:1 + place-items:center 的居中 spinner 容器，不会进入红绿灯覆盖区；
+   该视图没有任何可交互元素，整体设为拖拽区，加载中也能拖动窗口。 */
+.window.mac:not(:has(.rail)) > div { -webkit-app-region: drag; }
+
+/* ---------- A2 · 拖拽区：顶栏 + 侧栏头 = macOS 标题栏 ---------- */
+/* 顶栏空白（页面标题、留白）与 rail-head 品牌区按住即可拖动窗口。 */
+.window.mac .topbar,
+.window.mac .rail-head { -webkit-app-region: drag; }
+
+/* drag 区域会吞掉子元素的鼠标事件：所有可交互元素逐个豁免——
+   顶栏的模式菜单/下拉浮层/速率胶囊/外观与电源按钮，侧栏头的折叠按钮与
+   logo（收起状态下 logo 承担展开点击，必须 no-drag）。 */
+.window.mac .topbar button,
+.window.mac .topbar a,
+.window.mac .topbar input,
+.window.mac .topbar select,
+.window.mac .topbar .capsule,
+.window.mac .topbar .mode-menu,
+.window.mac .topbar .mode-pop,
+.window.mac .topbar .icon-btn,
+.window.mac .rail-head button,
+.window.mac .rail-head a,
+.window.mac .rail-head input,
+.window.mac .rail-head select,
+.window.mac .rail-head .logo,
+.window.mac .rail-head .rail-collapse,
+.window.mac .rail-head .icon-btn { -webkit-app-region: no-drag; }
+
+/* ---------- A3 · 原生 vibrancy：让桌面材质透出来 ---------- */
+/* body::before/::after 的彩色「假壁纸」是给无材质窗口补偿的；mac 隐藏之，
+   直接露出 under-window 系统磨砂（桌面亮则窗口亮、桌面暗则窗口暗）。 */
+body:has(.window.mac)::before,
+body:has(.window.mac)::after { content: none; }
+
+/* 系统材质已经磨砂：根节点不再叠加 CSS blur（避免双重模糊，也规避
+   透明窗口上 backdrop-filter 的渲染风险）。 */
+.window.mac { -webkit-backdrop-filter: none; backdrop-filter: none; }
+
+/* 叠色只留一层薄 tint 做文字对比度打底：浅色别过白过平（桌面色透得进来）；
+   深色用 #1e1e20 系材质灰、别过黑（贴 macOS 深色窗口材质）。 */
+.window.mac { --win-bg: rgba(246, 247, 250, .55); }
+.window.mac.dark { --win-bg: rgba(30, 30, 32, .66); }
+/* 深色浮层（菜单/弹窗底）同步换成材质灰，替换旧的偏蓝值 */
+.window.mac.dark { --pop-bg: rgba(28, 28, 30, .96); }
+
+/* 侧栏/顶栏/状态栏叠色同步减薄（HIG Sidebar：侧栏最透，
+   内容区可读性由卡片自身不透明度保证，正文对比度不受影响）。 */
+html:not(.dark) .window.mac .rail { background: linear-gradient(180deg, rgba(255, 255, 255, .26), rgba(255, 255, 255, .10)); }
+html:not(.dark) .window.mac .topbar { background: linear-gradient(180deg, rgba(255, 255, 255, .24), rgba(255, 255, 255, .10)); }
+html:not(.dark) .window.mac .statusbar { background: rgba(255, 255, 255, .30); }
+.window.mac.dark .rail { background: rgba(255, 255, 255, .045); }
+.window.mac.dark .topbar { background: rgba(255, 255, 255, .03); }
+.window.mac.dark .statusbar { background: rgba(255, 255, 255, .03); }
+
+/* ---------- B1 · 字体与中文排版 ---------- */
+/* 系统栈 + 正文基准 13px：拉丁与数字走 SF Pro，中文走 PingFang SC。 */
+.window.mac {
+  font-size: 13px;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", "PingFang SC", sans-serif;
+}
+/* macOS 中文排版不加字距：0.1-0.5px 的正字距会让中文字符间发虚（HIG：CJK
+   用默认间距）。大号统计数字保留负字距——SF Pro 数字收紧更贴系统观感。 */
+.window.mac .brandsub, .window.mac .rail-sub, .window.mac .tb-title h1,
+.window.mac .mode-name, .window.mac .btn, .window.mac .nav-label,
+.window.mac .card-title, .window.mac .gh-name, .window.mac .sc-name, .window.mac .sc-type,
+.window.mac .sub-name, .window.mac .rw-title, .window.mac .sub, .window.mac .k,
+.window.mac .unit, .window.mac .chip, .window.mac .tag, .window.mac .ph-sub,
+.window.mac .set-label, .window.mac .field-label, .window.mac .sl, .window.mac .mc-title,
+.window.mac .profile, .window.mac .ph-title, .window.mac .modal-title { letter-spacing: normal; }
+
+/* ---------- B2 · 控件规格：贴 Mac 尺寸 ---------- */
+/* 按钮族 28px 高 / 7px 圆角（sm 24/6）：介于 HIG 常规与紧凑按钮之间，与 13px 正文匹配。 */
+.window.mac .btn { height: 28px; border-radius: 7px; }
+.window.mac .btn.sm { height: 24px; border-radius: 6px; }
+/* 页顶大操作钮与源列表 24px 方形图标钮恢复专属尺寸（上方通用高度规则会盖掉它们） */
+.window.mac .btn.groups-top-action { height: 32px; min-height: 32px; }
+.window.mac .src-acts .btn { width: 24px; height: 24px; }
+/* 次按钮描边：1px 低透明度（视觉 hairline，HIG 按钮描边不抢形） */
+.window.mac .btn:not(.primary):not(.danger):not(.ghost) { border-color: var(--line); }
+/* 主按钮：系统蓝平涂（跟随 --blue：浅 #0071E3 / 深 #0A84FF，支持用户自定义强调色），
+   不做渐变、投影收到 1px——HIG：填充色按钮靠色块而非投影表达层级。 */
+.window.mac .btn.primary { background: var(--blue); border-color: transparent;
+  box-shadow: 0 1px 2px rgba(10, 132, 255, .30), inset 0 1px 0 rgba(255, 255, 255, .14); }
+
+/* 开关：40×24 胶囊 + 20px 白 knob，去掉外发光（macOS 开关无 glow），knob 阴影收敛。 */
+.window.mac .switch { width: 40px; height: 24px; border-radius: 12px; }
+.window.mac .switch::after { top: 2px; left: 2px; width: 20px; height: 20px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .18); }
+.window.mac .switch.on { box-shadow: none; }
+.window.mac .switch.on::after { left: 18px; }
+.window.mac .switch.sm { width: 36px; height: 22px; border-radius: 11px; }
+.window.mac .switch.sm::after { width: 18px; height: 18px; }
+.window.mac .switch.sm.on::after { left: 16px; }
+
+/* 分段控件：容器 7px / 分段 5px 圆角（选中段浅色下为白色小卡，沿用），向 NSSegmentedControl 靠。 */
+.window.mac .seg { border-radius: 7px; }
+.window.mac .seg button { border-radius: 5px; }
+
+/* 顶栏控件统一 30px 高 / 8px 圆角（速率胶囊 / 模式菜单 / 图标按钮）；输入族 28px / 7px。 */
+.window.mac .capsule, .window.mac .mode-trigger { height: 30px; border-radius: 8px; }
+.window.mac .icon-btn { width: 30px; height: 30px; border-radius: 8px; }
+.window.mac .select, .window.mac .input, .window.mac .search { height: 28px; border-radius: 7px; }
+
+/* ---------- B3 · 层级：hairline 分隔 + 更轻投影 + 圆角收敛 ---------- */
+/* 卡片 10px、大面板/弹窗 12px、卡片内小格 8px（HIG 常规圆角带）。 */
+.window.mac .card, .window.mac .tile, .window.mac .listbar, .window.mac .set-card,
+.window.mac .rule-card, .window.mac .sub-card, .window.mac .side-card,
+.window.mac .proxy-panel, .window.mac .flow-card, .window.mac .master-card,
+.window.mac .source-pane, .window.mac .node-pane { border-radius: 10px; }
+.window.mac .panel, .window.mac .hero, .window.mac .modal,
+.window.mac .strat, .window.mac .region-card { border-radius: 12px; }
+.window.mac .metric { border-radius: 8px; }
+.window.mac .modal { box-shadow: 0 12px 36px rgba(0, 0, 0, .24), 0 0 0 .5px rgba(0, 0, 0, .12); }
+/* 投影令牌整体降档：macOS 少用重投影，靠 1px 发丝描边分层（分隔线本就是
+   1px 低透明度 var(--line)，无需另改）。 */
+.window.mac { --card-shadow: 0 1px 2px rgba(24, 40, 90, .05), 0 3px 12px rgba(24, 40, 90, .05); }
+.window.mac { --panel-shadow: 0 2px 8px rgba(24, 40, 90, .06), 0 8px 28px rgba(24, 40, 90, .08); }
+.window.mac.dark { --card-shadow: 0 1px 2px rgba(0, 0, 0, .28), 0 4px 14px rgba(0, 0, 0, .20); }
+.window.mac.dark { --panel-shadow: 0 2px 10px rgba(0, 0, 0, .30), 0 10px 32px rgba(0, 0, 0, .24); }
+
+/* 发光收敛：电源/总开关/选中卡片的外圈霓虹改为「强调色描边 + 一圈淡晕」（焦点环语气）。 */
+.window.mac .power.on { box-shadow: 0 1px 3px rgba(10, 132, 255, .28), inset 0 1px 0 rgba(255, 255, 255, .16); }
+.window.mac .conn:not(.off) { box-shadow: 0 2px 10px rgba(10, 132, 255, .24), inset 0 1px 0 rgba(255, 255, 255, .18); }
+.window.mac .strat.is-active, .window.mac .region-card.is-active {
+  border-color: rgba(10, 132, 255, .55);
+  box-shadow: 0 0 0 3px rgba(10, 132, 255, .18), var(--card-shadow); }
+.window.mac .strat.is-active::before, .window.mac .strat.is-active::after,
+.window.mac .region-card.is-active::before, .window.mac .region-card.is-active::after { content: none; }
+/* 侧栏选中项：只留 3px 蓝条 + 发丝高光，去掉蓝光晕 */
+.window.mac .rail .nav-item.active { box-shadow: var(--sheen); }
+.window.mac .rail .nav-item.active::before { box-shadow: none; }
+
+/* ---------- B4 · 焦点可达性：macOS 焦点环 ---------- */
+/* 键盘焦点 = 系统蓝 3px 淡晕（box-shadow 才能贴圆角，直角 outline 出戏），
+   覆盖按钮/链接/表单/开关与自定义可点组件。 */
+.window.mac button:focus-visible,
+.window.mac a:focus-visible,
+.window.mac input:focus-visible,
+.window.mac select:focus-visible,
+.window.mac textarea:focus-visible,
+.window.mac .nav-item:focus-visible,
+.window.mac .switch:focus-visible,
+.window.mac .mode-trigger:focus-visible,
+.window.mac .route-trigger:focus-visible,
+.window.mac .chip:focus-visible,
+.window.mac .qa:focus-visible,
+.window.mac .conn-pill:focus-visible,
+.window.mac .src-row:focus-visible,
+.window.mac .sc-pill:focus-visible,
+.window.mac .sp-tab:focus-visible,
+.window.mac .sc-select-btn:focus-visible,
+.window.mac .select:focus-visible,
+.window.mac .rail-collapse:focus-visible,
+.window.mac .metric.clickable:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(10, 132, 255, .35);
+}
+/* 搜索框的焦点环画在容器上（内部 input 透明无边框，直接画会错位） */
+.window.mac .search:focus-within { box-shadow: 0 0 0 3px rgba(10, 132, 255, .35); }
+.window.mac .search input:focus-visible { outline: none; box-shadow: none; }
+
+/* ---------- B5 · 滚动条：overlay 风格 ---------- */
+/* 6px 胶囊，静止隐形，悬停滚动区/滚动条才显色——贴近 NSScroller overlay 观感。
+   需同时清掉基础层的 3px 透明 border 与 content-box 裁剪，否则 6px 会被裁没。 */
+.window.mac .content::-webkit-scrollbar,
+.window.mac .scroll::-webkit-scrollbar,
+.window.mac .pp-list::-webkit-scrollbar,
+.window.mac .sc-members::-webkit-scrollbar { width: 6px; height: 6px; }
+.window.mac .content::-webkit-scrollbar-thumb,
+.window.mac .scroll::-webkit-scrollbar-thumb,
+.window.mac .pp-list::-webkit-scrollbar-thumb,
+.window.mac .sc-members::-webkit-scrollbar-thumb {
+  background: transparent; border: 0; border-radius: 100px;
+}
+.window.mac .content:hover::-webkit-scrollbar-thumb,
+.window.mac .scroll:hover::-webkit-scrollbar-thumb,
+.window.mac .pp-list:hover::-webkit-scrollbar-thumb,
+.window.mac .sc-members:hover::-webkit-scrollbar-thumb { background: var(--ctrl); }
+.window.mac .content::-webkit-scrollbar-thumb:hover,
+.window.mac .scroll::-webkit-scrollbar-thumb:hover,
+.window.mac .pp-list::-webkit-scrollbar-thumb:hover,
+.window.mac .sc-members::-webkit-scrollbar-thumb:hover { background: var(--line-2); }
+/* 侧栏导航滚动条：同样悬停显色 */
+.window.mac .rail-nav:hover::-webkit-scrollbar-thumb { background: var(--ctrl); }
+
+/* ---------- B6 · 文字选中色：系统蓝淡色 ---------- */
+.window.mac ::selection { background: rgba(10, 132, 255, .24); }
+
+/* ---------- B7 · 顶栏：贴系统工具栏 ---------- */
+/* 工具栏 52px + 标题 17px/650（HIG toolbar title 规格）；标题区随 topbar 拖动窗口。 */
+.window.mac .topbar { height: 52px; }
+.window.mac .tb-title h1 { font-size: 17px; font-weight: 650; }
+
+/* ---------- B8 · 浅色主题次要文字对比度修正 ----------
+   离屏浅色冒烟 + 视觉审查发现：次要说明文字灰度约 3:1（低于 HIG/WCAG AA 4.5:1）。
+   原因是基础层 --sub 用 rgba(...,.64) 直接叠在透薄后的浅色窗底上，总有效对比被稀释。
+   修正思路：macOS 层按主题重设次要文字灰阶（浅色加深两档贴 HIG secondaryLabel），
+   深色主题保持子代理设定不动（深色实测无此问题）。 */
+html:not(.dark) .window.mac { --sub: rgba(16, 19, 28, .84); --sub-2: rgba(16, 19, 28, .92); }

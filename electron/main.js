@@ -23,28 +23,22 @@ const isSmoke = process.env.WALLNUT_SMOKE === '1';
 const smokeOut = process.env.WALLNUT_SMOKE_OUT || path.join(process.cwd(), 'shot.png');
 app.setName('Wallnut');
 
-// 绿色便携模式：所有应用数据、Chromium 缓存、日志和临时文件均留在程序目录。
+// 数据落点：macOS 用标准 ~/Library/Application Support/Wallnut（userData）；
+// WALLNUT_PORTABLE=1 仍可把数据指到程序目录（便携 U 盘场景）。
 const portableRoot = process.resourcesPath ? path.dirname(process.resourcesPath) : '';
-const isPortable = process.env.WALLNUT_PORTABLE === '1' || !!(portableRoot && fs.existsSync(path.join(portableRoot, 'portable.flag')));
+const isPortable = process.env.WALLNUT_PORTABLE === '1';
 if (isPortable) {
-  const data = path.join(portableRoot, 'data');
-  const temp = path.join(portableRoot, 'temp');
+  const data = path.join(portableRoot || process.cwd(), 'data');
+  const temp = path.join(data, 'temp');
   fs.mkdirSync(data, { recursive: true });
   fs.mkdirSync(temp, { recursive: true });
-  process.env.WALLNUT_PORTABLE = '1';
   process.env.WALLNUT_DATA = data;
-  process.env.TEMP = temp;
-  process.env.TMP = temp;
   app.setPath('userData', data);
   app.setPath('sessionData', data);
   app.setPath('temp', temp);
   app.setPath('logs', path.join(data, 'logs'));
   app.setPath('crashDumps', path.join(data, 'crash-dumps'));
 }
-
-// 便携版使用独立 AUMID，避免沿用 Electron/旧快捷方式的任务栏图标缓存。
-app.setAppUserModelId(isPortable ? 'Wallnut' : 'com.wallnut.app');
-
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
@@ -72,9 +66,52 @@ function send(channel, payload) {
 function showWindow() {
   if (!win || win.isDestroyed()) return createWindow();
   if (win.isMinimized()) win.restore();
-  win.setSkipTaskbar(false);
   win.show();
   win.focus();
+}
+
+/**
+ * macOS 应用菜单（HIG）：应用名/Edit/View/Window 用系统 role 项，
+ * 系统按界面语言本地化，Cmd+Q/Cmd+W/Cmd+M 等行为免费拿到。
+ * 不设 null——那会连 Cmd+C/V/A 和刷新都砍掉。
+ */
+function installApplicationMenu() {
+  const template = [
+    {
+      label: app.name,
+      submenu: [
+        { role: 'about' },
+        { type: 'separator' },
+        { role: 'services' },
+        { type: 'separator' },
+        { role: 'hide' },
+        { role: 'hideOthers' },
+        { role: 'unhide' },
+        { type: 'separator' },
+        { role: 'quit' }
+      ]
+    },
+    { role: 'editMenu' },
+    {
+      label: 'View',
+      submenu: [
+        { role: 'reload' },
+        { role: 'toggleDevTools' },
+        { type: 'separator' },
+        { role: 'resetZoom' },
+        { role: 'zoomIn' },
+        { role: 'zoomOut' },
+        { type: 'separator' },
+        { role: 'togglefullscreen' },
+        { type: 'separator' },
+        { role: 'minimize' },
+        { role: 'zoom' },
+        { role: 'front' }
+      ]
+    },
+    { role: 'windowMenu' }
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
 function createWindow() {
@@ -92,10 +129,11 @@ function createWindow() {
     minWidth: 1024,
     minHeight: 680,
     show: false,
-    skipTaskbar: true,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#1C1C1E' : '#F2F2F7',
-    autoHideMenuBar: true,
-    icon: path.join(__dirname, '..', 'resources', 'icon.ico'),
+    titleBarStyle: 'hiddenInset',
+    trafficLightPosition: { x: 16, y: 22 },
+    vibrancy: 'under-window',
+    backgroundColor: '#00000000',
+    roundedCorners: true,
     title: 'Wallnut',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -107,7 +145,7 @@ function createWindow() {
     }
   });
 
-  Menu.setApplicationMenu(null);
+  installApplicationMenu();
 
   // 渲染层日志回显到主进程 stdout（离屏冒烟 / 开发时排查 import 与运行期错误）
   win.webContents.on('console-message', (_e, level, message, line, sourceId) => {
@@ -126,7 +164,6 @@ function createWindow() {
   let domReady = false;
   const revealWindow = () => {
     if (!firstFrameReady || !domReady || isSmoke || hiddenLaunch) return;
-    win.setSkipTaskbar(false);
     win.show();
     if (isDev) win.webContents.openDevTools({ mode: 'detach' });
   };
@@ -196,7 +233,7 @@ function createWindow() {
             await evalJs(`window.wallnut.invoke('app:settings:save',{mode:'rule'})`, 5000);
           }
           if (process.env.WALLNUT_SMOKE_REWRITE) {
-            const rule = { id: 'rw-smoke', type: 'reject', pattern: '^http://wallnut\.test/ad', action: '204', enabled: true };
+            const rule = { id: 'rw-smoke', type: 'reject', pattern: '^http://wallnut\\.test/ad', action: '204', enabled: true };
             console.log('[rewrite save]', await evalJs(`window.wallnut.invoke('rewrite:save', { rule: ${JSON.stringify(rule)} })`, 5000));
             console.log('[rewrite enable]', await evalJs(`window.wallnut.invoke('app:settings:save', { rewriteEnabled: true })`, 8000));
             console.log('[rewrite status]', await evalJs(`window.wallnut.invoke('rewrite:status')`, 5000));
@@ -236,7 +273,7 @@ function createWindow() {
           if (process.env.WALLNUT_SMOKE_CLOSE) {
             win.close();
             await sleep(400);
-            console.log('[close test]', JSON.stringify({ hidden: !win.isVisible(), closeToTray: store.get().settings.closeToTray, alive: true }));
+            console.log('[close test]', JSON.stringify({ hidden: !win.isVisible(), closeAction: store.get().settings.closeAction, alive: true }));
           }
           if (process.env.WALLNUT_SMOKE_DOM) {
             console.log('[dom conn]', await evalJs(`(function(){const c=document.querySelector('.conn');if(!c)return 'NO_CONN';const r=c.querySelector('.ripple');const cs=r?getComputedStyle(r):null;return JSON.stringify({cls:c.className,html:c.outerHTML.slice(0,180),anim:cs?cs.animationName:'none'});})()`, 3000));
@@ -294,7 +331,7 @@ function createWindow() {
       win.hide();
       if (!notifiedHidden) {
         notifiedHidden = true;
-        notify({ title: 'Wallnut 仍在后台运行', body: '窗口已隐藏；右键托盘图标可切换节点、模式或退出。' });
+        notify({ title: 'Wallnut 仍在后台运行', body: '窗口已隐藏；点按菜单栏图标可切换节点、模式或退出。' });
       }
       return;
     }
@@ -379,31 +416,13 @@ function main() {
     rewrite = new RewriteEngine({ store, core, ca });
     rewrite.on('hit', () => send('rewrite', { engine: rewrite.snapshot() }));
 
-    // Windows 通知归属：开始菜单快捷方式携带 AppUserModelID，否则通知会显示 Electron。
-    if (process.platform === 'win32') {
-      try {
-        const root = path.join(__dirname, '..');
-        const link = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Wallnut.lnk');
-        const ok = shell.writeShortcutLink(link, 'replace', {
-          target: process.execPath,
-          cwd: root,
-          args: app.isPackaged ? '' : `"${root}"`,
-          description: 'Wallnut 代理客户端',
-          icon: path.join(root, 'resources', 'icon.ico'),
-          iconIndex: 0,
-          appUserModelId: 'com.wallnut.app'
-        });
-        console.log('[wallnut] notification shortcut =', ok, link);
-      } catch (err) { console.error('[wallnut] notification shortcut failed:', err && err.message); }
-    }
-
     console.log('[wallnut] core =', require('./paths').coreBinary(), 'exists =', fs.existsSync(require('./paths').coreBinary()));
     createWindow();
     ipcBridge = registerIpc({ store, core, rewrite, ca, getWindow: () => win, showWindow, quitApp: () => app.quit(), trayMgr });
     // 启动后补一次流量（只请求响应头，不影响订阅更新流程）
     setTimeout(() => { ipcBridge.refreshStaleUsage().catch(() => {}); }, 6000);
 
-    // 系统通知 + 托盘
+    // 系统通知 + 菜单栏
     configureNotify({
       enabled: () => store.get().settings.notifications !== false,
       icon: path.join(__dirname, '..', 'resources', 'icon.png'),
@@ -415,10 +434,11 @@ function main() {
     });
     trayMgr.init();
 
-    // 托盘图标可能被系统折叠，注册快捷键兜底：Ctrl+Alt+Q 随时唤出窗口
+    // 全局快捷键兜底：Cmd+Opt+Q 随时唤出窗口（macOS 菜单栏图标不会被折叠，
+    // 但全屏应用挡住菜单栏时仍需要一条唤出路径）
     try {
-      const ok = globalShortcut.register('Control+Alt+Q', () => showWindow());
-      console.log('[wallnut] hotkey Control+Alt+Q =', ok);
+      const ok = globalShortcut.register('Alt+Command+Q', () => showWindow());
+      console.log('[wallnut] hotkey Alt+Command+Q =', ok);
     } catch (err) {
       console.error('[wallnut] hotkey failed:', err && err.message);
     }
@@ -434,18 +454,7 @@ function main() {
     }
     console.log('[wallnut] tray ready, autostart =', JSON.stringify(autostart.status()));
 
-    // Windows 会把新图标折叠进 ^：4 秒后仍无 bounds 就强制重建一次（Explorer 偶发缓存）
-    setTimeout(() => {
-      try {
-        const b = trayMgr.tray && trayMgr.tray.getBounds();
-        if (!b || b.width === 0) {
-          console.log('[wallnut] tray not pinned by shell, reinit');
-          trayMgr.reinit();
-        }
-      } catch (_) {}
-    }, 4000);
-
-    // 开机自启动：启动时校准注册表（离屏冒烟不写系统项）
+    // 开机自启动：启动时校准登录项（离屏冒烟不写系统项）
     if (!isSmoke) {
       try { autostart.sync(store.get().settings.launchAtLogin === true); } catch (_) {}
     }
@@ -461,7 +470,7 @@ function main() {
 
     // 自动启动内核和重写代理，系统代理始终指向最终生效的入口
     // 离屏 smoke / 自动化验证时绝不碰网络：不拉起内核、不启重写、不动系统代理，
-    // 否则测试副本会抢占正式实例的端口、TUN 适配器和系统代理注册表（曾导致主实例内核被顶掉后自动重启）。
+    // 否则测试副本会抢占正式实例的端口、TUN 适配器和系统代理设置（曾导致主实例内核被顶掉后自动重启）。
     if (isSmoke) console.log('[wallnut] smoke mode: skip core/rewrite/system-proxy side effects');
     if (!isSmoke && store.get().settings.autoStartCore !== false) {
       const r = await core.start();
@@ -474,7 +483,7 @@ function main() {
       const r = await rewrite.start();
       if (!r.ok) send('toast', { kind: 'error', message: '重写引擎启动失败：' + (r.error || '未知错误') });
       // 重写只收得到系统代理过来的流量：启动时补开系统代理（TUN 保持不动）。
-      // 但内核没起来时重写没有上游，开了系统代理等于让所有程序连不上，所以这种情况只提示、不动注册表。
+      // 但内核没起来时重写没有上游，开了系统代理等于让所有程序连不上，所以这种情况只提示、不动系统代理。
       else if (!store.get().settings.systemProxy) {
         if (core.snapshot().running) store.update((d) => { d.settings.systemProxy = true; });
         else send('toast', { kind: 'warn', message: '重写已启用，但内核未运行：未自动开启系统代理（重写没有上游）' });
@@ -484,7 +493,7 @@ function main() {
       // 与 ipc / 托盘共用同一套端口判断：重写在跑就指向重写端口。
       await setSystemProxy(true, { port: pickProxyPort({ store, core, rewrite }) });
     } else if (!isSmoke) {
-      // 对账：settings 说系统代理没开，但注册表可能残留着上次异常退出（被强杀/崩溃，before-quit 没跑到）
+      // 对账：settings 说系统代理没开，但系统设置里可能残留着上次异常退出（被强杀/崩溃，before-quit 没跑到）
       // 时写的代理设置——那个端口可能已经没人监听，不清掉的话所有走系统代理的程序都会报代理错误。
       try {
         const cur = await readProxyState();
@@ -497,7 +506,8 @@ function main() {
   });
 
   app.on('window-all-closed', () => {
-    // 关闭窗口即退出（closeToTray 为 true 时窗口只是隐藏）
+    // macOS 惯例：窗口关完仍驻留菜单栏，退出走 Cmd+Q 或菜单栏「退出」。
+    // closeAction=quit 时 close 事件不拦截，窗口关完即退出。
     if (process.platform !== 'darwin') app.quit();
   });
 

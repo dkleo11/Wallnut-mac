@@ -184,7 +184,7 @@ export default function Rewrite() {
     } else if (r.proxyChange === 'off') {
       let msg = '重写已关闭，系统代理已关闭';
       if (r.tunAutoEnabled) msg += '，已自动开启 TUN 接管';
-      else if (r.tunNeedsAdmin) msg += '；TUN 未启用且无管理员权限，无法自动开启（请以管理员身份重启后手动开启）';
+      else if (r.tunNeedsAdmin) msg += '；TUN 未启用且无管理员权限，无法自动开启（请用 sudo 启动后手动开启）';
       else if (st.tunEnabled) msg += '，已切回 TUN 接管';
       else msg += '（当前未启用 TUN，网络将退回直连）';
       toast(msg, 'info', 5000);

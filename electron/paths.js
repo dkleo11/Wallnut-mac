@@ -12,7 +12,7 @@ function dataDir() {
 }
 
 function resourcesDir() {
-  // 开发目录永远优先，避免 Electron 重命名 / Wallnut.exe 启动时误判 isPackaged。
+  // 开发目录永远优先，避免 Electron 重命名 / .app 启动时误判 isPackaged。
   const dev = path.join(__dirname, '..', 'resources');
   if (fs.existsSync(dev)) return dev;
   const candidates = [
@@ -24,14 +24,12 @@ function resourcesDir() {
 }
 
 function coreBinary() {
-  const name = process.platform === 'win32' ? 'mihomo.exe' : 'mihomo';
+  const name = 'mihomo';
   const candidates = [
     process.env.WALLNUT_CORE || '',
     path.join(resourcesDir(), 'core', name),
     process.resourcesPath ? path.join(process.resourcesPath, 'core', name) : '',
-    path.join(path.dirname(process.execPath), 'resources', 'core', name),
-    // 兼容项目早期 spike 目录；仅作开发兜底
-    path.join(__dirname, '..', 'dev', 'spike', 'mihomo', process.platform === 'win32' ? 'mihomo-windows-amd64-compatible.exe' : 'mihomo')
+    path.join(path.dirname(process.execPath), 'resources', 'core', name)
   ].filter(Boolean);
   return candidates.find((p) => fs.existsSync(p)) || path.join(resourcesDir(), 'core', name);
 }

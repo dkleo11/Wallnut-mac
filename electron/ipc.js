@@ -105,7 +105,7 @@ function registerIpc({ store, core, rewrite, ca, getWindow, showWindow, quitApp,
   };
   const rewriteStatus = async () => ({ ok: true, engine: rewrite ? rewrite.snapshot() : { running: false }, ca: await caSnapshot() });
   const broadcastRewrite = async () => send('rewrite', { engine: rewrite ? rewrite.snapshot() : null, ca: await caSnapshot() });
-  // 端口选择与托盘共用（electron/net/proxy-port.js），重写在跑时要指向重写端口。
+  // 端口选择与菜单栏共用（electron/net/proxy-port.js），重写在跑时要指向重写端口。
   const effectiveProxyPort = () => pickProxyPort({ store, core, rewrite });
 
   const bootstrap = async () => {
@@ -162,8 +162,8 @@ function registerIpc({ store, core, rewrite, ca, getWindow, showWindow, quitApp,
     // 重写引擎只收得到「系统代理指向它」的流量。顺序很关键：
     //   开：先拉引擎（8890 开始监听）再把系统代理指过来；
     //   关：先把系统代理从 8890 挪回 mihomo 的混合端口，再停引擎。
-    // 反过来的话会有「8890 已关闭、注册表还指着它」的窗口，浏览器正好此时发请求就会报代理错误——
-    // 系统代理关闭也要走这一步（ProxyEnable=0 也是"先挪后停"）。
+    // 反过来的话会有「8890 已关闭、系统代理还指着它」的窗口，浏览器正好此时发请求就会报代理错误——
+    // 系统代理关闭也要走这一步（disable 也是"先挪后停"）。
     let proxyChange = null, tunAutoEnabled = false, tunNeedsAdminFlag = false;
     const mixedPortNow = () => {
       try { return Number(core.controllerCoords().mixedPort) || Number(store.get().settings.mixedPort) || 7890; }
@@ -242,11 +242,12 @@ function registerIpc({ store, core, rewrite, ca, getWindow, showWindow, quitApp,
   ipcMain.handle('app:trayReinit', async () => {
     const r = trayMgr ? trayMgr.reinit() : { ok: false };
     const visible = !!r.visible;
-    return { ...r, hint: visible ? '托盘图标已显示' : '图标已重建，但 Windows 把它放在 ^ 溢出区，点 ^ 可查看' };
+    return { ...r, hint: visible ? '菜单栏图标已显示' : '菜单栏图标已重建' };
   });
 
   ipcMain.handle('app:openTaskbarSettings', async () => {
-    await shell.openExternal('ms-settings:taskbar');
+    // macOS：跳到系统设置「通用 · 登录项」（通道名沿用旧版，渲染层零改动）
+    try { await shell.openExternal('x-apple.systempreferences:com.apple.LoginItems-Settings.extension'); } catch (_) {}
     return { ok: true };
   });
   ipcMain.handle('app:showWindow', async () => { showWindow && showWindow(); return { ok: true }; });
@@ -262,7 +263,7 @@ function registerIpc({ store, core, rewrite, ca, getWindow, showWindow, quitApp,
   ipcMain.handle('app:autostartStatus', async () => autostart.status());
 
   ipcMain.handle('app:notifyTest', async () => {
-    const r = notify({ title: 'Wallnut 通知测试', body: '看到这条说明系统通知与托盘链路正常。' });
+    const r = notify({ title: 'Wallnut 通知测试', body: '看到这条说明系统通知链路正常。' });
     return { ok: r.ok, via: r.via, supported: require('electron').Notification.isSupported() };
   });
   ipcMain.handle('app:openProxySettings', async () => { await openProxySettings(); return { ok: true }; });
@@ -1148,7 +1149,7 @@ function registerIpc({ store, core, rewrite, ca, getWindow, showWindow, quitApp,
   ipcMain.handle('net:systemProxy', async (_e, { enable }) => {
     const port = effectiveProxyPort();
     const r = await setSystemProxy(!!enable, { port });
-    // 写注册表失败就不要把 settings 也改成"已接管"，否则界面会和真实状态打架。
+    // 写系统设置失败就不要把 settings 也改成"已接管"，否则界面会和真实状态打架。
     if (r.ok) {
       store.update((d) => { d.settings.systemProxy = !!enable; });
       broadcastState();
@@ -1159,7 +1160,7 @@ function registerIpc({ store, core, rewrite, ca, getWindow, showWindow, quitApp,
   ipcMain.handle('net:tun', async (_e, { enable }) => {
     const elevated = await isElevated();
     if (enable && !elevated) {
-      return { ok: false, error: 'TUN 模式需要管理员权限。请关闭 Wallnut 后，用「以管理员身份运行」重新启动。', needsAdmin: true };
+      return { ok: false, error: 'TUN 模式需要管理员权限。请在终端中用 sudo 启动 Wallnut，或改用系统代理模式。', needsAdmin: true };
     }
     store.update((d) => { d.settings.tunEnabled = !!enable; });
     broadcastState();
@@ -1176,11 +1177,18 @@ function registerIpc({ store, core, rewrite, ca, getWindow, showWindow, quitApp,
   /* ---------------- 清理 ---------------- */
   ipcMain.handle('dns:flush', async () => {
     refreshApi();
-    try { await runner.api.post('/cache/dns/flush', {}); return { ok: true }; }
+    let ok = false;
+    let error = null;
+    try { await runner.api.post('/cache/dns/flush', {}); ok = true; }
     catch (err) {
-      try { await runner.api.post('/cache/flush', {}); return { ok: true }; }
-      catch (e2) { return { ok: false, error: e2.message }; }
+      try { await runner.api.post('/cache/flush', {}); ok = true; }
+      catch (e2) { error = e2.message; }
     }
+    // 顺带清 macOS 系统解析缓存（mDNSResponder），分流调整后浏览器能立刻看到新解析
+    if (ok && process.platform === 'darwin') {
+      try { require('child_process').exec('dscacheutil -flushcache; killall -HUP mDNSResponder'); } catch (_) {}
+    }
+    return { ok, error };
   });
 
   ipcMain.handle('conn:closeAll', async () => {

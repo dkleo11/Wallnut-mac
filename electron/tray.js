@@ -15,7 +15,7 @@ const MODE_LABEL = { rule: '规则分流', global: '全部代理', direct: '全�
  *  规则分流 = 红/蓝/橙，全部代理 = 全蓝，全部直连 = 全橙。16px + @2x 表示。 */
 const MODE_ICON_DATA = {
   rule: { s1: 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAYUlEQVR4nGNgGPKAEV3ghI7qf0KaLK7chutjIlUzujomXCYT6wKKASO6QOz2kwS9sdjTHHsYxBKhGV0dEy6TiXUBxYARXeDOAmuC3lBJOIo9DO4QoRldHYoByCYT64KBBwBoDCQQWYUd+AAAAABJRU5ErkJggg==', s2: 'iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAjklEQVR4nGNgGAWjYKQDRkIKTuio/qfUEosrt3Haw0RrywmZw8QwwIBpUDvAAk/ckQKoZc4ooAlgJKQgdvtJirPiYk9z8sqBWCpYTsgcJoYBBkyD2gGL8cQdKYBa5owCmgBGQgruLLCmOCuqJBwlrxy4QwXLCZnDxDDAgGlQO0AFT9yRAqhlzigYBQy0AABLGSQcGUya/AAAAABJRU5ErkJggg==' },
-  global: { s1: 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAANUlEQVR4nGNgGPKAEV0gdvvJ/4Q0LfY0h+tjIlUzujomXCYT6wKKASO6wGgYMIzEMGCgFAAA/8gkELWixvUAAAAASUVORK5CYII=', s2: 'iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAX0lEQVR4nGNgGAWjYKQDRkIKYref/E+pJYs9zXHaw0RrywmZw8QwwIBpUDtgMZ64IwVQy5xRQBPASEjBaDlAa8A0qB2weLQcGAmAkZCC0XKA1oBpUDtg8Wg5MApGAgAATOokHIYSgToAAAAASUVORK5CYII=' },
+  global: { s1: 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAANUlEQVR4nGNgGPKAEV3gdvvJ/4Q0LfY0h+tjIlUzujomXCYT6wKKASO6wGgYMIzEMGCgFAAA/8gkELWixvUAAAAASUVORK5CYII=', s2: 'iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAX0lEQVR4nGNgGAWjYKQDRkIKYref/E+pJYs9zXHaw0RrywmZw8QwwIBpUDtgMZ64IwVQy5xRQBPASEjBaDlAa8A0qB2weLQcGAmAkZCC0XKA1oBpUDtg8Wg5MApGAgAATOokHIYSgToAAAAASUVORK5CYII=' },
   direct: { s1: 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAANUlEQVR4nGNgGPKAEV3gzgLr/4Q0qSQchetjIlUzujomXCYT6wKKASO6wGgYMIzEMGCgFAAAtdwkEFlOAD8AAAAASUVORK5CYII=', s2: 'iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAXklEQVR4nGNgGAWjYKQDRkIK7iyw/k+pJSoJR3Haw0RrywmZw8QwwIBpUDtABU/ckQKoZc4ooAlgJKRgtBygNWAa1A5QGS0HRgJgJKRgtBygNWAa1A5QGS0HRsFIAADV2CQct7T5nQAAAABJRU5ErkJggg==' }
 };
 
@@ -28,6 +28,47 @@ function modeIcon(mode) {
   img.addRepresentation({ scaleFactor: 2, dataURL: 'data:image/png;base64,' + d.s2 });
   modeIconCache[key] = img;
   return img;
+}
+
+/**
+ * macOS 菜单栏图标（HIG：template image）。
+ * 把彩色 tray 图按亮度转成「纯黑 + 透明度」：亮的笔画不透明、暗的底板变淡，
+ * 系统据此自动适配浅色/深色菜单栏。1x 16px + @2x 32px 双表示，避免发糊。
+ * 转换失败时退回彩色缩小图。
+ */
+function menubarIcon() {
+  try {
+    const base = paths.resourcesDir();
+    const toTpl = (pngPath, px) => {
+      let img = nativeImage.createFromPath(pngPath);
+      if (img.isEmpty()) return null;
+      img = img.resize({ width: px, height: px });
+      const { width, height } = img.getSize();
+      const src = img.toBitmap();
+      if (!src || !src.length) return null;
+      const out = Buffer.from(src);
+      for (let i = 0; i + 3 < out.length; i += 4) {
+        const lum = 0.299 * out[i] + 0.587 * out[i + 1] + 0.114 * out[i + 2];
+        out[i] = 0;
+        out[i + 1] = 0;
+        out[i + 2] = 0;
+        out[i + 3] = Math.round((out[i + 3] / 255) * (lum / 255) * 255);
+      }
+      return nativeImage.createFromBuffer(out, { width, height });
+    };
+    const t1 = toTpl(path.join(base, 'tray.png'), 16);
+    const t2 = toTpl(path.join(base, 'tray@2x.png'), 32);
+    if (t1 && !t1.isEmpty()) {
+      if (t2 && !t2.isEmpty()) {
+        try { t1.addRepresentation({ scaleFactor: 2, width: 32, height: 32, buffer: t2.toBitmap() }); } catch (_) {}
+      }
+      t1.setTemplateImage(true);
+      return t1;
+    }
+    return nativeImage.createFromPath(path.join(base, 'tray.png')).resize({ width: 16, height: 16 });
+  } catch (_) {
+    return null;
+  }
 }
 
 class TrayManager {
@@ -51,7 +92,7 @@ class TrayManager {
     this.tray = null;
   }
 
-  /** 重新创建图标：Explorer 偶发丢失托盘项时可强制重建 */
+  /** 重新创建图标：偶发丢失菜单栏项时可强制重建 */
   reinit() {
     this.destroy();
     this.init();
@@ -63,19 +104,14 @@ class TrayManager {
   init() {
     if (this.tray) return;
     this._menuSig = ''; // 新托盘必须重新构建一次菜单，避免沿用旧签名导致空菜单
-    const base = paths.resourcesDir();
-    const candidates = process.platform === 'win32' ? ['tray.png', 'tray.ico'] : ['tray.png'];
-    let icon;
-    for (const name of candidates) {
-      try {
-        const img = nativeImage.createFromPath(path.join(base, name));
-        if (!img.isEmpty()) { icon = img; break; }
-      } catch (_) {}
-    }
-    this.tray = new Tray(icon || nativeImage.createEmpty());
+    this.tray = new Tray(menubarIcon() || nativeImage.createEmpty());
     this.tray.setToolTip('Wallnut · 未连接');
-    this.tray.on('click', () => this.showWindow());
-    this.tray.on('double-click', () => this.showWindow());
+    // macOS：点按菜单栏图标默认弹出 context menu（Electron 行为），唤出主窗口走菜单项
+    // 「显示主界面」，不再绑 click→showWindow 造成双动作；其他平台保留单击唤出。
+    if (process.platform !== 'darwin') {
+      this.tray.on('click', () => this.showWindow());
+      this.tray.on('double-click', () => this.showWindow());
+    }
     this.refresh(true);
     this.timer = setInterval(() => this.refresh(), 4000);
   }
@@ -87,7 +123,7 @@ class TrayManager {
     const api = new ControllerApi(c.port, c.secret);
     try {
       /* 只取主策略组这一项：/proxies 会返回全部节点与测速历史，
-         托盘每 4s 轮询没必要背整个列表。 */
+         菜单栏每 4s 轮询没必要背整个列表。 */
       const g = await api.get('/proxies/' + encodeURIComponent(main), 4000);
       this.now = (g && (g.now || (g.all ? null : g.name))) || null;
       return;
@@ -116,12 +152,9 @@ class TrayManager {
     const mode = st.mode || 'rule';
     const status = running ? tr('已连接') : tr('未连接');
     this.tray.setToolTip(`Wallnut · ${status}${this.now ? ' · ' + this.now : ''}`);
-    if (process.platform !== 'darwin') {
-      this.tray.setTitle && this.tray.setTitle('');
-    }
 
-    /* 菜单签名：没变化就不重建。原来每 4s 无条件 buildFromTemplate + setContextMenu，
-       Windows 上重建会把正在展开的托盘菜单收起，也白白产生大量原生对象。 */
+    /* 菜单签名：没变化就不重建。无条件 buildFromTemplate + setContextMenu
+       会把正在展开的菜单收起，也白白产生大量原生对象。 */
     const sig = [running, this.now || '', mode, !!st.launchAtLogin, status].join('|');
     if (sig === this._menuSig) return;
     this._menuSig = sig;
@@ -200,13 +233,13 @@ class TrayManager {
 
   async toggleAutostart(enable) {
     const r = autostart.apply(enable);
-    // 注册表写入失败时不能把 settings 标成已开启，否则界面/托盘显示「已设置」但实际不生效，
+    // 登录项写入失败时不能把 settings 标成已开启，否则界面/菜单栏显示「已设置」但实际不生效，
     // 重启后 autostart.sync() 又会把它改回去。ipc.js 的 app:autostart 就是这么处理的。
     if (r && r.ok) {
       this.store.update((d) => { d.settings.launchAtLogin = !!enable; });
       notify({
         title: 'Wallnut',
-        body: enable ? '已开启开机自启动（登录后最小化到托盘）' : '已关闭开机自启动',
+        body: enable ? '已开启开机自启动（登录后隐藏到菜单栏）' : '已关闭开机自启动',
         silent: true
       });
     } else {

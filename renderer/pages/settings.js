@@ -63,7 +63,7 @@ export default function Settings() {
   const [fbText, setFbText] = useState((dns.fallback || []).join('\n'));
   const [hostsText, setHostsText] = useState((dns.hosts || []).map((h) => `${h.domain} ${h.ip}`).join('\n'));
 
-  // 系统代理卡片读注册表实况：settings 里的值可能因异常退出/外部修改而与真实状态不一致
+  // 系统代理卡片读系统设置实况：settings 里的值可能因异常退出/外部修改而与真实状态不一致
   useEffect(() => { refreshSys(); }, []);
 
   const set = (patch) => saveSettings(patch);
@@ -116,12 +116,12 @@ export default function Settings() {
                 if (r && r.ok) toast(v ? '已开启开机自启动' : '已关闭开机自启动', 'ok');
               }} />
             </${Row}>
-            <${Row} label="关闭窗口时" note=${({ tray: '隐藏窗口，应用留在托盘', taskbar: '最小化到任务栏', quit: '直接退出应用' })[closeAction] || ''}>
+            <${Row} label="关闭窗口时" note=${({ tray: '隐藏窗口，应用留在菜单栏', taskbar: '最小化到程序坞', quit: '直接退出应用' })[closeAction] || ''}>
               <${Seg} value=${closeAction}
-                options=${[{ v: 'tray', label: '托盘' }, { v: 'taskbar', label: '任务栏' }, { v: 'quit', label: '退出' }]}
+                options=${[{ v: 'tray', label: '菜单栏' }, { v: 'taskbar', label: '最小化' }, { v: 'quit', label: '退出' }]}
                 onChange=${(v) => set({ closeAction: v, closeToTray: v === 'tray' })} />
             </${Row}>
-            <${Row} label="桌面通知" note="内核异常、订阅失败、托盘操作">
+            <${Row} label="桌面通知" note="内核异常、订阅失败、菜单栏操作">
               <${Switch} on=${st.notifications !== false} onChange=${(v) => set({ notifications: v })} />
             </${Row}>
             <${TextRow} label="默认策略组名" note="规则末尾 MATCH 的兜底目标" value=${st.defaultTarget}
@@ -148,14 +148,14 @@ export default function Settings() {
             <${Row} label="IPv6" note="内核与 DNS 同时生效">
               <${Switch} on=${!!st.ipv6} onChange=${(v) => set({ ipv6: v })} />
             </${Row}>
-            <${Row} label="系统代理" note=${S.sys.systemProxy.enabled ? '已写入注册表并接管 WinINet' : '未接管'}>
+            <${Row} label="系统代理" note=${S.sys.systemProxy.enabled ? '已接管系统 HTTP/HTTPS 代理' : '未接管'}>
               <${Switch} on=${!!S.sys.systemProxy.enabled} onChange=${async (v) => {
                 const r = await call('net:systemProxy', { enable: v });
                 await refreshSys();
                 if (r && r.ok) toast(v ? '系统代理已开启' : '系统代理已关闭', 'ok');
               }} />
             </${Row}>
-            <${Row} label="TUN 模式" note=${S.sys.elevated ? '已以管理员身份运行' : '需要管理员权限（右键以管理员身份运行）'}>
+            <${Row} label="TUN 模式" note=${S.sys.elevated ? '已以管理员身份运行' : '需要管理员权限（用 sudo 启动后生效）'}>
               <${Switch} on=${!!st.tunEnabled} onChange=${async (v) => {
                 const r = await call('net:tun', { enable: v });
                 if (r && r.needsAdmin) toast(r.error, 'error', 7000);
