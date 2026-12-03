@@ -32,9 +32,13 @@ function modeIcon(mode) {
 
 /**
  * macOS 菜单栏图标（HIG：template image）。
- * 把彩色 tray 图按亮度转成「纯黑 + 透明度」：亮的笔画不透明、暗的底板变淡，
- * 系统据此自动适配浅色/深色菜单栏。1x 16px + @2x 32px 双表示，避免发糊。
- * 转换失败时退回彩色缩小图。
+ * 原始 tray 图是「实心深色底板 + 亮色符号」（无透明背景，四角 alpha=255），
+ * 直接当模板图会变成实心方块。这里按亮度提取符号：
+ *   亮度 < 40（底板）→ alpha 0（透明）
+ *   亮度 > 85（符号）→ alpha 255（不透明）
+ *   中间线性过渡（保留抗锯齿边缘）
+ * 再 RGB 归零成纯黑，系统按菜单栏深浅自动渲染黑/白。
+ * 1x 16px + @2x 32px 双表示；提取失败时退回彩色缩小图。
  */
 function menubarIcon() {
   try {
@@ -52,7 +56,7 @@ function menubarIcon() {
         out[i] = 0;
         out[i + 1] = 0;
         out[i + 2] = 0;
-        out[i + 3] = Math.round((out[i + 3] / 255) * (lum / 255) * 255);
+        out[i + 3] = Math.round(Math.max(0, Math.min(1, (lum - 40) / 45)) * 255);
       }
       return nativeImage.createFromBuffer(out, { width, height });
     };
